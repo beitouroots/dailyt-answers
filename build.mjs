@@ -29,6 +29,20 @@ const FIRESTORE =
 const ARCHIVE_START = '2026-05-01';
 const OUT = 'site';
 
+// "Did you know?" facts: one per puzzle, about the theme. Keyed by date. Written + fact-checked by Claude,
+// approved by Mel before they are added here. Missing dates simply show no fact.
+const FACTS = existsSync('facts.json') ? JSON.parse(readFileSync('facts.json', 'utf8')) : {};
+
+// Hardest Questions page: only days where per-question stats were reliably recorded and enough people played.
+// Player counts are never shown anywhere, only percentages.
+const HARDEST_FROM = '2026-06-01';
+const HARDEST_MIN_PLAYERS = 15;
+const HARDEST_COUNT = 25;
+// Questions held off the Hardest list because the stored answer looks wrong (pending Mel's review).
+const HARDEST_EXCLUDE = [
+  { date: '2026-07-30', answer: 'Alone Together' }, // lyric is from "I Don't Care" (2008)
+];
+
 // ---------- data ----------
 
 const todayLA = () =>
@@ -163,6 +177,17 @@ ul.archive small{display:block;color:var(--muted);font-weight:600}
 ul.archive span{font-weight:750}
 nav.pn{display:flex;justify-content:space-between;gap:12px;margin-top:24px}
 footer{margin-top:48px;color:var(--muted);font-size:13px;text-align:center}
+.dyk{border-left:4px solid var(--brand)}
+.dyk p{margin:6px 0 0;font-size:17px}
+.promo-link{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.promo-link b{font-size:17px}
+.promo-link span{color:var(--brand);font-weight:800;white-space:nowrap}
+ol.hard{list-style:none;padding:0;margin:0}
+ol.hard li{display:grid;grid-template-columns:64px 1fr;gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+ol.hard li:first-child{border-top:0}
+.pctbig{font-size:24px;font-weight:900;color:var(--brand);line-height:1}
+.pctbig small{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.06em}
+.meta{font-size:13px;color:var(--muted);margin-top:4px}
 `;
 
 function page({ title, description, path, body, jsonld }) {
@@ -198,18 +223,14 @@ const playCta = (line) => `<div class="card cta"><p>${esc(line)}</p><div class="
 
 function answerBlock(s) {
   const items = s.questions
-    .map((q) => {
-      const p = pct(q.correctCount, s.players);
-      return `<li><div><p class="q">${esc(q.text)}</p><span class="a">${esc(q.answer)}</span>${
-        p !== null && s.players >= 5 ? `<span class="stat">${p}% got it</span>` : ''
-      }</div></li>`;
-    })
+    .map((q) => `<li><div><p class="q">${esc(q.text)}</p><span class="a">${esc(q.answer)}</span></div></li>`)
     .join('');
-  // todayTheme repeats the title, then lists the links in parentheses: show just the links.
-  const links = (s.themeExplainer.match(/\(([^)]+)\)\s*$/) || [])[1];
-  return `<div class="card theme"><div class="kicker">The theme</div><div class="big">${esc(s.themeAnswer)}</div>${
-    links ? `<p>The links: ${esc(links)}</p>` : ''
-  }</div>
+  // todayTheme repeats the title, then lists the connector words in parentheses: show just those.
+  const connectors = (s.themeExplainer.match(/\(([^)]+)\)\s*$/) || [])[1];
+  const fact = FACTS[s.date];
+  return `<div class="card theme"><div class="kicker">Today's Theme</div><div class="big">${esc(s.themeAnswer)}</div>${
+    connectors ? `<p>Theme Connectors: ${esc(connectors)}</p>` : ''
+  }</div>${fact ? `<div class="card dyk"><div class="kicker">Did you know?</div><p>${esc(fact)}</p></div>` : ''}
 <div class="card"><ol class="qs">${items}</ol></div>`;
 }
 
@@ -222,6 +243,7 @@ function dayPage(s, prev, next) {
 <p class="lead">Here's the hidden theme and all six answers. Today's puzzle is waiting for you.</p>
 ${answerBlock(s)}
 ${playCta('Think you can beat today\'s puzzle?')}
+${hardestLink}
 <nav class="pn">${prev ? `<a href="/answers/${prev}/">&larr; ${esc(shortDate(prev))}</a>` : '<span></span>'}${
     next ? `<a href="/answers/${next}/">${esc(shortDate(next))} &rarr;</a>` : '<a href="/">All answers &rarr;</a>'
   }</nav>`;
@@ -244,6 +266,26 @@ const liveCard = () => `<div class="card live"><div class="kicker"><span class="
 <p class="next">Next puzzle in <span id="cd">--:--:--</span></p></div>
 <script>(function(){var el=document.getElementById('cd');function t(){var n=new Date(),m=new Date(n);m.setHours(24,0,0,0);var s=Math.max(0,Math.floor((m-n)/1000));el.textContent=[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(function(x){return String(x).padStart(2,'0')}).join(':')}t();setInterval(t,1000)})();</script>`;
 
+const hardestLink = `<a class="card promo-link" href="/hardest/"><b>The hardest DailyT questions ever</b><span>See the list &rarr;</span></a>`;
+
+function hardestPage(rows) {
+  const title = 'The Hardest DailyT Questions Ever (Ranked)';
+  const description = 'The DailyT trivia questions the fewest players got right, ranked. Can you beat them?';
+  const items = rows
+    .map(
+      (r) => `<li><div class="pctbig">${r.pct}%<small>got it</small></div><div><p class="q">${esc(r.text)}</p><span class="a">${esc(
+        r.answer
+      )}</span><div class="meta"><a href="/answers/${r.date}/">${esc(shortDate(r.date))} puzzle: ${esc(r.theme)}</a></div></div></li>`
+    )
+    .join('');
+  const body = `<div class="kicker">Hall of pain</div>
+<h1>The hardest DailyT questions ever</h1>
+<p class="lead">Ranked by the share of players who got them right. Lowest first. How many would you have nailed?</p>
+<div class="card"><ol class="hard">${items}</ol></div>
+${playCta('Think you would have got them? Prove it today.')}`;
+  return page({ title, description, path: '/hardest/', body });
+}
+
 function indexPage({ today, latest, archive }) {
   const title = latest
     ? `DailyT Answers for ${shortDate(latest.date)}: The Theme + Every Past Puzzle`
@@ -254,6 +296,7 @@ function indexPage({ today, latest, archive }) {
 <p class="lead">Every finished DailyT puzzle, theme and all. Today's stays a secret until tomorrow.</p>
 ${liveCard()}
 ${latest ? `<h2>Yesterday's answers (${esc(shortDate(latest.date))})</h2>${answerBlock(latest)}` : ''}
+${hardestLink}
 <h2>Past puzzles</h2>
 <ul class="archive">${archive
     .map((s) => `<li><a href="/answers/${s.date}/"><small>${esc(shortDate(s.date))}</small><span>${esc(s.themeAnswer)}</span></a></li>`)
@@ -289,7 +332,25 @@ async function main() {
     indexPage({ today, latest: newestFirst[0], archive: newestFirst.slice(1) })
   );
 
-  const urls = ['/', ...past.map((s) => `/answers/${s.date}/`)];
+  const hardest = past
+    .filter((s) => s.date >= HARDEST_FROM && s.players >= HARDEST_MIN_PLAYERS)
+    .flatMap((s) =>
+      s.questions.map((q) => ({
+        date: s.date,
+        theme: s.themeAnswer,
+        text: q.text,
+        answer: q.answer,
+        pct: Math.round((q.correctCount / s.players) * 100),
+      }))
+    )
+    .filter((r) => r.pct >= 0 && r.pct <= 100)
+    .filter((r) => !HARDEST_EXCLUDE.some((x) => x.date === r.date && x.answer === r.answer))
+    .sort((a, b) => a.pct - b.pct || (a.date < b.date ? 1 : -1))
+    .slice(0, HARDEST_COUNT);
+  mkdirSync(join(OUT, 'hardest'), { recursive: true });
+  writeFileSync(join(OUT, 'hardest', 'index.html'), hardestPage(hardest));
+
+  const urls = ['/', '/hardest/', ...past.map((s) => `/answers/${s.date}/`)];
   writeFileSync(
     join(OUT, 'sitemap.xml'),
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
