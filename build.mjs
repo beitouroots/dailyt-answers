@@ -29,8 +29,8 @@ const FIRESTORE =
 const ARCHIVE_START = '2026-05-01';
 const OUT = 'site';
 
-// "Did you know?" facts: one per puzzle, about the theme. Keyed by date. Written + fact-checked by Claude,
-// approved by Mel before they are added here. Missing dates simply show no fact.
+// "Did you know?" facts: one per puzzle, about the theme. New puzzles carry their own fact in Firestore
+// (didYouKnow, from Oliver John's last Excel column). facts.json covers the archive (written + fact-checked by Claude).
 const FACTS = existsSync('facts.json') ? JSON.parse(readFileSync('facts.json', 'utf8')) : {};
 
 // Hardest Questions page: only days where per-question stats were reliably recorded and enough people played.
@@ -62,6 +62,7 @@ function parseSet(doc) {
     themeAnswer: str(theme.correctAnswer) || str(f.seriesTitle),
     themeExplainer: str(f.todayTheme),
     category: str(f.primaryCategory),
+    didYouKnow: str(f.didYouKnow).trim(),
     players: num(f.playerCount),
     questions: arr(f.questions).map((q, i) => {
       const m = map(q);
@@ -227,7 +228,8 @@ function answerBlock(s) {
     .join('');
   // todayTheme repeats the title, then lists the connector words in parentheses: show just those.
   const connectors = (s.themeExplainer.match(/\(([^)]+)\)\s*$/) || [])[1];
-  const fact = FACTS[s.date];
+  // A fact saved with the puzzle (Oliver John's column, via Bulk Import) wins; otherwise use facts.json.
+  const fact = s.didYouKnow || FACTS[s.date];
   return `<div class="card theme"><div class="kicker">Today's Theme</div><div class="big">${esc(s.themeAnswer)}</div>${
     connectors ? `<p>Theme Connectors: ${esc(connectors)}</p>` : ''
   }</div>${fact ? `<div class="card dyk"><div class="kicker">Did you know?</div><p>${esc(fact)}</p></div>` : ''}
