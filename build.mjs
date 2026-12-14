@@ -60,6 +60,8 @@ function parseSet(doc) {
   return {
     date: str(f.date),
     themeAnswer: str(theme.correctAnswer) || str(f.seriesTitle),
+    themeText: str(theme.text),
+    themeOptions: arr(theme.options).map(str).filter(Boolean),
     themeExplainer: str(f.todayTheme),
     category: str(f.primaryCategory),
     didYouKnow: str(f.didYouKnow).trim(),
@@ -69,6 +71,7 @@ function parseSet(doc) {
       return {
         text: str(m.text),
         answer: str(m.correctAnswer),
+        options: arr(m.options).map(str).filter(Boolean),
         correctCount: num(correct[String(i)]),
       };
     }),
@@ -163,11 +166,25 @@ h2{font-size:22px;letter-spacing:-.02em;margin:40px 0 12px;font-weight:850}
 .theme .big{font-size:clamp(22px,5vw,30px);font-weight:900;letter-spacing:-.02em;line-height:1.2;margin:6px 0}
 .theme p{margin:6px 0 0;color:rgba(255,255,255,.88)}
 ol.qs{list-style:none;padding:0;margin:0;counter-reset:q}
-ol.qs li{counter-increment:q;display:grid;grid-template-columns:36px 1fr;gap:12px;padding:16px 0;border-top:1px solid var(--line)}
-ol.qs li:first-child{border-top:0}
-ol.qs li::before{content:counter(q);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--chip);color:var(--brand);font-weight:900}
-.q{margin:0 0 6px}
+ol.qs>li{counter-increment:q;display:grid;grid-template-columns:36px 1fr;gap:12px;padding:16px 0;border-top:1px solid var(--line)}
+ol.qs>li:first-child{border-top:0}
+ol.qs>li::before{content:counter(q);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--chip);color:var(--brand);font-weight:900}
+.q{margin:0 0 10px}
 .a{font-weight:850;font-size:18px}
+ul.opts{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:520px){ul.opts{grid-template-columns:1fr}}
+ul.opts li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;color:var(--muted);font-size:15px;line-height:1.3}
+ul.opts b{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--chip);color:var(--muted);font-size:12px;font-weight:900}
+ul.opts li.ok{border-color:var(--brand);background:rgba(123,74,219,.12);color:var(--ink);font-weight:850}
+ul.opts li.ok b{background:var(--brand);color:#fff}
+ul.opts li.ok::after{content:"✓";margin-left:auto;color:var(--brand);font-weight:900}
+.theme .q7{font-weight:700;margin:4px 0 12px;color:#fff}
+.theme ul.opts li{border-color:rgba(255,255,255,.28);color:rgba(255,255,255,.78)}
+.theme ul.opts b{background:rgba(255,255,255,.18);color:#fff}
+.theme ul.opts li.ok{background:#fff;border-color:#fff;color:var(--brand)}
+.theme ul.opts li.ok::after{color:var(--brand)}
+.theme .conn{margin:14px 0 0;color:rgba(255,255,255,.92)}
+.theme .conn strong{color:#fff}
 .stat{color:var(--muted);font-size:13px;margin-left:6px;font-weight:600}
 .cta{text-align:center;padding:26px 20px}
 .cta p{margin:0 0 14px;font-weight:700}
@@ -222,18 +239,32 @@ const playCta = (line) => `<div class="card cta"><p>${esc(line)}</p><div class="
 
 // ---------- pages ----------
 
+// Mirrors the game: Questions 1-6 (all four choices, right one boxed), then Question 7 (the Theme),
+// then the Did You Know fact. Falls back to the bare answer if a set has no stored options.
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+function choices(options, answer) {
+  if (!options.length) return `<span class="a">${esc(answer)}</span>`;
+  const list = options.includes(answer) ? options : [...options, answer];
+  return `<ul class="opts">${list
+    .map((o, i) => `<li${o === answer ? ' class="ok"' : ''}><b>${LETTERS[i] || ''}</b><span>${esc(o)}</span></li>`)
+    .join('')}</ul>`;
+}
+
 function answerBlock(s) {
   const items = s.questions
-    .map((q) => `<li><div><p class="q">${esc(q.text)}</p><span class="a">${esc(q.answer)}</span></div></li>`)
+    .map((q) => `<li><div><p class="q">${esc(q.text)}</p>${choices(q.options, q.answer)}</div></li>`)
     .join('');
   // todayTheme repeats the title, then lists the connector words in parentheses: show just those.
   const connectors = (s.themeExplainer.match(/\(([^)]+)\)\s*$/) || [])[1];
   // A fact saved with the puzzle (Oliver John's column, via Bulk Import) wins; otherwise use facts.json.
   const fact = s.didYouKnow || FACTS[s.date];
-  return `<div class="card theme"><div class="kicker">Today's Theme</div><div class="big">${esc(s.themeAnswer)}</div>${
-    connectors ? `<p>Theme Connectors: ${esc(connectors)}</p>` : ''
-  }</div>${fact ? `<div class="card dyk"><div class="kicker">Did you know?</div><p>${esc(fact)}</p></div>` : ''}
-<div class="card"><ol class="qs">${items}</ol></div>`;
+  const q7 = s.themeText || 'What is the shared THEME between the previous six answers?';
+  return `<div class="card"><ol class="qs">${items}</ol></div>
+<div class="card theme"><div class="kicker">Question 7 &middot; Today's Theme</div><p class="q7">${esc(q7)}</p>${
+    s.themeOptions.length ? choices(s.themeOptions, s.themeAnswer) : `<div class="big">${esc(s.themeAnswer)}</div>`
+  }${connectors ? `<p class="conn"><strong>Theme Connectors:</strong> ${esc(connectors)}</p>` : ''}</div>${
+    fact ? `<div class="card dyk"><div class="kicker">Did you know?</div><p>${esc(fact)}</p></div>` : ''
+  }`;
 }
 
 function dayPage(s, prev, next) {
@@ -242,7 +273,7 @@ function dayPage(s, prev, next) {
   const description = `Every answer to the DailyT puzzle for ${d}, plus the hidden theme that connects them.`;
   const body = `<div class="kicker">${esc(d)}</div>
 <h1>DailyT answers for ${esc(shortDate(s.date))}</h1>
-<p class="lead">Here's the hidden theme and all six answers. Today's puzzle is waiting for you.</p>
+<p class="lead">All six questions with the right answers marked, then the hidden theme that ties them together. Today's puzzle is waiting for you.</p>
 ${answerBlock(s)}
 ${playCta('Think you can beat today\'s puzzle?')}
 ${hardestLink}
