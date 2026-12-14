@@ -1,7 +1,7 @@
 // DailyT Answers: static site builder.
 // Reads public DailyT question sets from Firestore (read-only, public rules),
 // then writes a static site to ./site:
-//   /index.html                 today's hints + yesterday's answers + archive
+//   /index.html                 'today is live' teaser + yesterday's answers + archive
 //   /answers/YYYY-MM-DD/        one page per finished day (full answers)
 //   /sitemap.xml, /robots.txt
 //
@@ -9,8 +9,8 @@
 //   * Answers are only ever written for days strictly BEFORE "today".
 //   * "Today" = the current date in America/Los_Angeles at build time.
 //   * The cron runs at 12:05 UTC, when the previous day has ended in every timezone.
-//   * Today's page shows letter-pattern hints only. It never reads seriesTitle,
-//     todayTheme, correct answers as text, or anything that names the theme.
+//   * Today's puzzle is never even loaded: the query asks only for dates before today.
+//     The home page shows a 'today is live' teaser with no hints.
 //
 // No dependencies. Node 20+.
 //   node build.mjs                     (live: fetches Firestore)
@@ -62,10 +62,11 @@ function parseSet(doc) {
 
 async function loadSets(today) {
   if (process.env.FIXTURE) {
-    return JSON.parse(readFileSync(process.env.FIXTURE, 'utf8')).map(parseSet);
+    // Mirror the live query: only puzzles dated before today.
+    return JSON.parse(readFileSync(process.env.FIXTURE, 'utf8')).map(parseSet).filter((s) => s.date < today);
   }
-  // Public rules allow listing only active sets dated today or earlier,
-  // so the query must filter on both (needs the composite index active ASC + date ASC).
+  // Only finished puzzles (strictly before today) are ever loaded, so nothing about
+  // today's puzzle can reach the site. Public rules require the active + date filters.
   const body = {
     structuredQuery: {
       from: [{ collectionId: 'dailyt_question_sets' }],
@@ -74,7 +75,7 @@ async function loadSets(today) {
           op: 'AND',
           filters: [
             { fieldFilter: { field: { fieldPath: 'active' }, op: 'EQUAL', value: { booleanValue: true } } },
-            { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN_OR_EQUAL', value: { stringValue: today } } },
+            { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN', value: { stringValue: today } } },
           ],
         },
       },
@@ -113,21 +114,6 @@ const longDate = (d) =>
 const shortDate = (d) =>
   new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-// "Bravo Zulu" -> "B _ _ _ _   Z _ _ _". Keeps digits and punctuation, hides letters after the first.
-function letterPattern(answer) {
-  return answer
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) =>
-      [...word]
-        .map((ch, i) => (/\p{L}/u.test(ch) ? (i === 0 ? ch.toUpperCase() : '_') : ch))
-        .join(' ')
-    )
-    .join('   ');
-}
-
-const wordCount = (s) => s.replace(/\p{Extended_Pictographic}/gu, '').split(/[\s:]+/).filter(Boolean).length;
-
 const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : null);
 
 // ---------- page shell ----------
@@ -145,6 +131,13 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:12p
 .btn{display:inline-block;background:var(--brand);color:#fff;text-decoration:none;font-weight:800;border-radius:999px;padding:12px 22px;box-shadow:0 8px 24px rgba(123,74,219,.28)}
 .btn.ghost{background:transparent;color:var(--brand);box-shadow:none;border:1.5px solid var(--brand)}
 .btn.sm{padding:8px 16px;font-size:14px}
+.btn.light{background:#fff;color:var(--brand);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.live{border:1.5px solid var(--brand);padding:20px 22px}
+.live .big{font-size:clamp(22px,5vw,28px);font-weight:900;letter-spacing:-.02em;margin:6px 0}
+.live p{margin:4px 0 0;color:var(--muted)}
+.live .next{font-size:14px;font-weight:700;margin-top:14px;color:var(--ink)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22C55E;margin-right:8px;vertical-align:1px;box-shadow:0 0 0 4px rgba(34,197,94,.18)}
+.live #cd{font-variant-numeric:tabular-nums}
 h1{font-size:clamp(28px,6vw,40px);line-height:1.1;letter-spacing:-.03em;margin:8px 0 10px;font-weight:900}
 h2{font-size:22px;letter-spacing:-.02em;margin:40px 0 12px;font-weight:850}
 .kicker{text-transform:uppercase;letter-spacing:.12em;font-size:12px;font-weight:800;color:var(--brand)}
@@ -161,13 +154,6 @@ ol.qs li::before{content:counter(q);display:grid;place-items:center;width:32px;h
 .q{margin:0 0 6px}
 .a{font-weight:850;font-size:18px}
 .stat{color:var(--muted);font-size:13px;margin-left:6px;font-weight:600}
-details{border-top:1px solid var(--line);padding:12px 0}
-details:first-of-type{border-top:0}
-summary{cursor:pointer;font-weight:750;list-style:none;display:flex;justify-content:space-between;align-items:center}
-summary::-webkit-details-marker{display:none}
-summary::after{content:"Show hint";font-size:13px;color:var(--brand);font-weight:800}
-details[open] summary::after{content:"Hide"}
-.pattern{font:700 20px/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;margin-top:8px;word-break:break-word}
 .cta{text-align:center;padding:26px 20px}
 .cta p{margin:0 0 14px;font-weight:700}
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
@@ -237,7 +223,7 @@ function dayPage(s, prev, next) {
 ${answerBlock(s)}
 ${playCta('Think you can beat today\'s puzzle?')}
 <nav class="pn">${prev ? `<a href="/answers/${prev}/">&larr; ${esc(shortDate(prev))}</a>` : '<span></span>'}${
-    next ? `<a href="/answers/${next}/">${esc(shortDate(next))} &rarr;</a>` : '<a href="/">Today\'s hints &rarr;</a>'
+    next ? `<a href="/answers/${next}/">${esc(shortDate(next))} &rarr;</a>` : '<a href="/">All answers &rarr;</a>'
   }</nav>`;
   const jsonld = {
     '@context': 'https://schema.org',
@@ -250,26 +236,23 @@ ${playCta('Think you can beat today\'s puzzle?')}
   return page({ title, description, path: `/answers/${s.date}/`, body, jsonld });
 }
 
-// Today's hints. Deliberately receives ONLY what it may show: answer letter patterns and a theme word count.
-function hintsBlock(hints) {
-  const qs = hints.patterns
-    .map(
-      (p, i) => `<details><summary>Question ${i + 1}</summary><div class="pattern">${esc(p)}</div></details>`
-    )
-    .join('');
-  return `<div class="card">${qs}<details><summary>The theme</summary><div class="pattern" style="font-size:16px;font-family:inherit;letter-spacing:0">${hints.themeWords} words, starting with &ldquo;${esc(
-    hints.themeFirst
-  )}&rdquo;</div></details></div>`;
-}
+// Today's puzzle: a teaser only. No hints, no answers, nothing from today's set.
+const liveCard = () => `<div class="card live"><div class="kicker"><span class="dot"></span>Live now</div>
+<div class="big">Today's DailyT is live</div>
+<p>6 questions. 1 hidden theme. No hints here, just bragging rights.</p>
+<div class="row" style="justify-content:flex-start;margin-top:16px"><a class="btn" href="${PLAY_URL}">Play today's DailyT</a></div>
+<p class="next">Next puzzle in <span id="cd">--:--:--</span></p></div>
+<script>(function(){var el=document.getElementById('cd');function t(){var n=new Date(),m=new Date(n);m.setHours(24,0,0,0);var s=Math.max(0,Math.floor((m-n)/1000));el.textContent=[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(function(x){return String(x).padStart(2,'0')}).join(':')}t();setInterval(t,1000)})();</script>`;
 
-function indexPage({ today, todayHints, latest, archive }) {
-  const title = `DailyT Hints Today (${shortDate(today)}) + Yesterday's Answers`;
-  const description = `Stuck on today's DailyT? Get a letter hint for each question without spoiling it, plus yesterday's full answers and theme.`;
+function indexPage({ today, latest, archive }) {
+  const title = latest
+    ? `DailyT Answers for ${shortDate(latest.date)}: The Theme + Every Past Puzzle`
+    : 'DailyT Answers: Every Past Puzzle';
+  const description = `The hidden theme and all six answers for yesterday's DailyT, plus the full archive of past puzzles. Today's puzzle stays spoiler-free.`;
   const body = `<div class="kicker">${esc(longDate(today))}</div>
-<h1>Today's DailyT hints</h1>
-<p class="lead">One letter at a time, no spoilers. Tap a question to see its first letter and length.</p>
-${todayHints ? hintsBlock(todayHints) : `<div class="card">Today's hints are on their way.</div>`}
-${playCta('Got it? Go lock in your answers.')}
+<h1>DailyT answers</h1>
+<p class="lead">Every finished DailyT puzzle, theme and all. Today's stays a secret until tomorrow.</p>
+${liveCard()}
 ${latest ? `<h2>Yesterday's answers (${esc(shortDate(latest.date))})</h2>${answerBlock(latest)}` : ''}
 <h2>Past puzzles</h2>
 <ul class="archive">${archive
@@ -290,14 +273,6 @@ async function main() {
     .filter((s) => s.date >= ARCHIVE_START && s.date < today)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
-  const todaySet = sets.get(today);
-  const todayHints = todaySet
-    ? {
-        patterns: todaySet.questions.map((q) => letterPattern(q.answer)),
-        themeWords: wordCount(todaySet.themeAnswer.split(':')[0]),
-        themeFirst: (todaySet.themeAnswer.trim()[0] || '').toUpperCase(),
-      }
-    : null;
 
   if (existsSync(OUT)) rmSync(OUT, { recursive: true });
   mkdirSync(OUT, { recursive: true });
@@ -311,7 +286,7 @@ async function main() {
   const newestFirst = [...past].reverse();
   writeFileSync(
     join(OUT, 'index.html'),
-    indexPage({ today, todayHints, latest: newestFirst[0], archive: newestFirst.slice(1) })
+    indexPage({ today, latest: newestFirst[0], archive: newestFirst.slice(1) })
   );
 
   const urls = ['/', ...past.map((s) => `/answers/${s.date}/`)];
@@ -322,19 +297,12 @@ async function main() {
       .join('\n')}\n</urlset>\n`
   );
   writeFileSync(join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
-  writeFileSync(join(OUT, '404.html'), page({ title: 'Not found · DailyT Answers', description: 'Page not found.', path: '/404', body: `<h1>Wrong answer.</h1><p class="lead">That page doesn't exist.</p><a class="btn" href="/">Today's hints</a>` }));
+  writeFileSync(join(OUT, '404.html'), page({ title: 'Not found · DailyT Answers', description: 'Page not found.', path: '/404', body: `<h1>Wrong answer.</h1><p class="lead">That page doesn't exist.</p><a class="btn" href="/">Back to DailyT Answers</a>` }));
 
-  // Hard spoiler guard: the hints block must never contain today's theme or any of today's answers.
-  // (Everything else on the page comes from finished days by construction.)
-  if (todaySet) {
-    const hintsHtml = hintsBlock(todayHints);
-    const leaks = [todaySet.themeAnswer, todaySet.themeExplainer, ...todaySet.questions.map((q) => q.answer)]
-      .filter((t) => t && t.length > 1 && hintsHtml.includes(esc(t)));
-    if (leaks.length) throw new Error(`Spoiler guard: today's answers leaked into the hints: ${leaks.join(' | ')}`);
-    if (past.some((s) => s.date >= today)) throw new Error('Spoiler guard: an answer page was built for today or later.');
-  }
+  // Hard spoiler guard: nothing dated today or later may ever be published.
+  if ([...sets.keys()].some((d) => d >= today)) throw new Error('Spoiler guard: a puzzle dated today or later was loaded.');
 
-  console.log(`Built ${past.length} answer pages. Today=${today}. Hints for today: ${todayHints ? 'yes' : 'no'}.`);
+  console.log(`Built ${past.length} answer pages. Today=${today}. No content from today's puzzle.`);
 }
 
 main().catch((e) => {
