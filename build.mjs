@@ -39,9 +39,8 @@ const HARDEST_FROM = '2026-06-01';
 const HARDEST_MIN_PLAYERS = 15;
 const HARDEST_COUNT = 25;
 // Questions held off the Hardest list because the stored answer looks wrong (pending Mel's review).
-const HARDEST_EXCLUDE = [
-  { date: '2026-07-30', answer: 'Alone Together' }, // lyric is from "I Don't Care" (2008)
-];
+// (Jul 30 "Alone Together" was fixed in the Admin Console on Dec 13, 2026 and is back on the list.)
+const HARDEST_EXCLUDE = [];
 
 // ---------- data ----------
 
