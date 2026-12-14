@@ -4,6 +4,9 @@ on:
   schedule:
     # 12:05 UTC = 4:05 AM Pacific. Yesterday's puzzle has ended in every timezone by then.
     - cron: '5 12 * * *'
+    # Backups: GitHub sometimes drops scheduled runs. Rebuilding is harmless, so run twice more.
+    - cron: '35 13 * * *'
+    - cron: '5 16 * * *'
   workflow_dispatch:
   push:
     branches: [main]
