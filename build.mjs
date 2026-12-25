@@ -132,6 +132,12 @@ const shortDate = (d) =>
   new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : null);
+// Theme name for titles: text before a colon, emoji and symbols stripped, max ~40 chars.
+const shortTheme = (t) => {
+  const base = String(t || '').split(':')[0].replace(/[^\p{L}\p{N}\s'&.,!?-]/gu, '').replace(/\s+/g, ' ').trim();
+  return base.length > 40 ? base.slice(0, 39).replace(/\s+\S*$/, '') + '…' : base;
+};
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/[\s,]+\S*$/, '') + '…' : t);
 
 // ---------- page shell ----------
 
@@ -268,8 +274,18 @@ function answerBlock(s) {
 
 function dayPage(s, prev, next) {
   const d = longDate(s.date);
-  const title = `DailyT Answers for ${shortDate(s.date)}: The Theme + All 6 Answers`;
-  const description = `Every answer to the DailyT puzzle for ${d}, plus the hidden theme that connects them.`;
+  // Unique, search-friendly title/description per day: theme name + the six answers.
+  const themeShort = shortTheme(s.themeAnswer);
+  const title = themeShort
+    ? `DailyT Answers ${shortDate(s.date)}: ${themeShort} (Theme + All 6)`
+    : `DailyT Answers for ${shortDate(s.date)}: The Theme + All 6 Answers`;
+  const answers = s.questions.map((q) => q.answer).filter(Boolean).join(', ');
+  const description = clip(
+    answers
+      ? `DailyT answers for ${shortDate(s.date)}: ${answers}.${themeShort ? ` Hidden theme: ${themeShort}.` : ''}`
+      : `Every answer to the DailyT puzzle for ${d}, plus the hidden theme that connects them.`,
+    158
+  );
   const body = `<div class="kicker">${esc(d)}</div>
 <h1>DailyT answers for ${esc(shortDate(s.date))}</h1>
 <p class="lead">All six questions with the right answers marked, then the hidden theme that ties them together. Today's puzzle is waiting for you.</p>
