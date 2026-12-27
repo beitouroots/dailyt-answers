@@ -289,6 +289,7 @@ function dayPage(s, prev, next) {
   const body = `<div class="kicker">${esc(d)}</div>
 <h1>DailyT answers for ${esc(shortDate(s.date))}</h1>
 <p class="lead">All six questions with the right answers marked, then the hidden theme that ties them together. Today's puzzle is waiting for you.</p>
+<div class="row" style="justify-content:flex-start;margin:4px 0 22px"><a class="btn" href="${PLAY_URL}">Play today's puzzle first &rarr;</a></div>
 ${answerBlock(s)}
 ${playCta('Think you can beat today\'s puzzle?')}
 ${hardestLink}
